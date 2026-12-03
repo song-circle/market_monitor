@@ -34,20 +34,28 @@
    ```
 3. `"chat": {"id": 123456789}` 에서 숫자가 채팅 ID
 
-### 4. main.go 설정 수정
+### 4. 설정 파일 만들기
 
-`main.go` 파일 상단의 설정값을 수정하세요:
+토큰과 API 키는 코드에 넣지 않습니다. `config.example.json`을 복사해 `config.json`을 만들고 값을 채웁니다. `config.json`은 `.gitignore`에 있어 커밋되지 않습니다.
 
-```go
-const (
-    TelegramBotToken = "여기에_봇_토큰_입력"
-    TelegramChatID   = "여기에_채팅_ID_입력"
-    
-    MarketOpenTime  = "09:00" // 장시작 시간
-    MarketCloseTime = "15:30" // 장마감 시간
-    SkipWeekends    = true    // 주말 알림 제외
-)
+```powershell
+copy config.example.json config.json
 ```
+
+```json
+{
+  "telegram_bot_token": "봇 토큰",
+  "telegram_chat_id": "채팅 ID",
+  "koreaexim_api_key": "",
+  "opinet_api_key": ""
+}
+```
+
+- `config.json`은 실행 파일과 같은 폴더(없으면 현재 폴더)에서 찾습니다.
+- 환경변수가 있으면 파일보다 우선합니다. NAS·Docker에서는 환경변수가 편합니다.
+  `MARKET_TELEGRAM_BOT_TOKEN`, `MARKET_TELEGRAM_CHAT_ID`, `MARKET_KOREAEXIM_API_KEY`, `MARKET_OPINET_API_KEY`
+- 수출입은행 키가 없으면 다른 환율 API로 대신하고, Opinet 키가 없으면 국내 유가를 빼고 보냅니다.
+- 알림 시간과 주말 제외는 `main.go` 위쪽 상수(`MarketOpenTime`, `MarketCloseTime`, `SkipWeekends`)에서 바꿉니다.
 
 ## 💻 빌드 및 실행
 
@@ -55,7 +63,7 @@ const (
 
 ```powershell
 # 프로젝트 폴더로 이동
-cd c:\study\market-notifier
+cd c:\study\market_monitor
 
 # 방법 1: build.bat 더블클릭
 

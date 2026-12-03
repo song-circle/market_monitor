@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -32,19 +33,58 @@ func nowKST() time.Time {
 }
 
 // ============================================
-// 설정 - 여기에 정보를 입력하세요
+// 설정
+// 토큰·API 키는 코드에 적지 않는다(공개 저장소).
+// 실행 파일과 같은 폴더의 config.json, 또는 환경변수에서 읽는다(환경변수가 우선).
+// config.example.json 참고.
 // ============================================
+var (
+	TelegramBotToken string // MARKET_TELEGRAM_BOT_TOKEN
+	TelegramChatID   string // MARKET_TELEGRAM_CHAT_ID
+	KoreaEximAPIKey  string // MARKET_KOREAEXIM_API_KEY (없으면 Fallback)
+	OpinetAPIKey     string // MARKET_OPINET_API_KEY (없으면 국내 유가 생략)
+)
+
+type fileConfig struct {
+	TelegramBotToken string `json:"telegram_bot_token"`
+	TelegramChatID   string `json:"telegram_chat_id"`
+	KoreaEximAPIKey  string `json:"koreaexim_api_key"`
+	OpinetAPIKey     string `json:"opinet_api_key"`
+}
+
+// loadConfig: 실행 파일 폴더의 config.json → 현재 폴더의 config.json 순으로 찾고, 환경변수로 덮어쓴다.
+func loadConfig() error {
+	var cfg fileConfig
+	paths := []string{}
+	if exe, err := os.Executable(); err == nil {
+		paths = append(paths, filepath.Join(filepath.Dir(exe), "config.json"))
+	}
+	paths = append(paths, "config.json")
+	for _, p := range paths {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		if err := json.Unmarshal(b, &cfg); err != nil {
+			return fmt.Errorf("%s 읽기 실패: %v", p, err)
+		}
+		fmt.Printf("설정 파일: %s\n", p)
+		break
+	}
+	pick := func(env, v string) string {
+		if e := strings.TrimSpace(os.Getenv(env)); e != "" {
+			return e
+		}
+		return strings.TrimSpace(v)
+	}
+	TelegramBotToken = pick("MARKET_TELEGRAM_BOT_TOKEN", cfg.TelegramBotToken)
+	TelegramChatID = pick("MARKET_TELEGRAM_CHAT_ID", cfg.TelegramChatID)
+	KoreaEximAPIKey = pick("MARKET_KOREAEXIM_API_KEY", cfg.KoreaEximAPIKey)
+	OpinetAPIKey = pick("MARKET_OPINET_API_KEY", cfg.OpinetAPIKey)
+	return nil
+}
+
 const (
-	// 텔레그램 설정
-	TelegramBotToken = "8422283619:AAHtEQyjJR2t0qkn6HlA1cDAWhWIQdo1RQ8"
-	TelegramChatID   = "-5219582928"
-
-	// 한국수출입은행 API 키 (https://www.koreaexim.go.kr/ir/HPHKIR020M01 에서 발급)
-	KoreaEximAPIKey = "YOUR_KOREAEXIM_API_KEY"
-
-	// 한국석유공사 Opinet API 키
-	OpinetAPIKey = "F260109036"
-
 	// 알림 시간 설정
 	MarketOpenTime  = "09:00"
 	MarketNoonTime  = "12:00"
@@ -191,7 +231,7 @@ func getFallbackExchangeRates() (map[string]float64, error) {
 // 환율 조회 (메인 함수)
 func getExchangeRates() (map[string]float64, string, error) {
 	// 한국수출입은행 API 시도
-	if KoreaEximAPIKey != "YOUR_KOREAEXIM_API_KEY" {
+	if KoreaEximAPIKey != "" {
 		rates, err := getKoreaEximRates()
 		if err == nil {
 			return rates, "한국수출입은행", nil
@@ -548,6 +588,12 @@ func runScheduler() {
 // ============================================
 
 func main() {
+	if err := loadConfig(); err != nil {
+		fmt.Printf("[오류] %v\n", err)
+		fmt.Println("아무 키나 누르면 종료됩니다...")
+		fmt.Scanln()
+		os.Exit(1)
+	}
 	fmt.Println("==================================================")
 	fmt.Println("📈 시장 알리미 (Market Notifier) - Go Version")
 	fmt.Println("==================================================")
@@ -560,13 +606,13 @@ func main() {
 
 	// API 키 상태 표시
 	fmt.Println("\n📡 API 설정 상태:")
-	if KoreaEximAPIKey != "YOUR_KOREAEXIM_API_KEY" {
+	if KoreaEximAPIKey != "" {
 		fmt.Println("  ✅ 한국수출입은행 API: 설정됨")
 	} else {
 		fmt.Println("  ⚠️  한국수출입은행 API: 미설정 (Fallback 사용)")
 		fmt.Println("     → https://www.koreaexim.go.kr/ir/HPHKIR020M01 에서 발급")
 	}
-	if OpinetAPIKey != "YOUR_OPINET_API_KEY" {
+	if OpinetAPIKey != "" {
 		fmt.Println("  ✅ 한국석유공사 Opinet API: 설정됨")
 	} else {
 		fmt.Println("  ⚠️  한국석유공사 Opinet API: 미설정 (국내 유가 표시 안됨)")
@@ -575,17 +621,17 @@ func main() {
 	fmt.Println("==================================================")
 
 	// 설정 확인
-	if TelegramBotToken == "YOUR_BOT_TOKEN_HERE" {
+	if TelegramBotToken == "" {
 		fmt.Println("\n⚠️  경고: 텔레그램 봇 토큰이 설정되지 않았습니다!")
-		fmt.Println("main.go 파일에서 TelegramBotToken을 설정해주세요.")
+		fmt.Println("config.json의 telegram_bot_token 또는 환경변수 MARKET_TELEGRAM_BOT_TOKEN을 설정해주세요.")
 		fmt.Println("\n아무 키나 누르면 종료됩니다...")
 		fmt.Scanln()
 		os.Exit(1)
 	}
 
-	if TelegramChatID == "YOUR_CHAT_ID_HERE" {
+	if TelegramChatID == "" {
 		fmt.Println("\n⚠️  경고: 텔레그램 채팅 ID가 설정되지 않았습니다!")
-		fmt.Println("main.go 파일에서 TelegramChatID를 설정해주세요.")
+		fmt.Println("config.json의 telegram_chat_id 또는 환경변수 MARKET_TELEGRAM_CHAT_ID를 설정해주세요.")
 		fmt.Println("\n아무 키나 누르면 종료됩니다...")
 		fmt.Scanln()
 		os.Exit(1)
